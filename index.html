@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ariadne Reader</title>
+<style>
+:root{--bg:#eef1f4;--surface:#fff;--ink:#17233a;--muted:#55637a;--line:#cbd3de;--head:#e3e8ee;
+  --cell:#f8d469;--cell-ink:#2c2200;--miss:#fde3d3;--miss-ink:#8a3008;--act:#1b5fd1;--act-ink:#fff;--ok:#106b42}
+body.dark{--bg:#131a27;--surface:#1c2536;--ink:#e6ecf5;--muted:#9fadc4;--line:#354258;--head:#263147;
+  --cell:#d9b645;--miss:#4a2a1d;--miss-ink:#ffb797;--act:#6ea8ff;--act-ink:#0c1628;--ok:#6fdca4}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:20px}
+main{max-width:1040px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+h1{font-size:22px;font-weight:700}
+h2{font-size:15px;margin-bottom:8px}
+.sub,.note{color:var(--muted);font-size:13px}
+button,.bm{font:600 14px/1 inherit;font-family:inherit;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:9px 14px;cursor:pointer}
+.primary,.bm{background:var(--act);border-color:var(--act);color:var(--act-ink)}
+.bm{display:inline-block;text-decoration:none;cursor:grab;margin:10px 0}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.layout{display:grid;grid-template-columns:320px 1fr;gap:28px;align-items:start}
+@media(max-width:760px){.layout{grid-template-columns:1fr}}
+aside section{margin-bottom:22px}
+ol{padding-left:18px;font-size:14px}
+textarea{width:100%;height:96px;font:12px ui-monospace,Consolas,monospace;background:var(--surface);color:var(--ink);border:1px dashed var(--line);border-radius:6px;padding:8px;resize:vertical}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.status{font-weight:600;font-size:14px;min-height:21px;margin-bottom:8px}
+.status.ok{color:var(--ok)}.status.bad{color:var(--miss-ink)}
+.block{margin-bottom:16px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--surface);font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left}
+th{background:var(--head);color:var(--muted);font-weight:600;font-size:13px}
+th.n{width:42px;text-align:center}
+td{background:var(--cell);color:var(--cell-ink);font-weight:700;font-size:18px;width:32%}
+td.name{background:var(--surface);color:var(--muted);font-weight:400;font-size:13px}
+td.head{background:var(--head);color:var(--ink);font-size:14px}
+td.miss{background:var(--miss);color:var(--miss-ink);font-size:13px}
+details{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600}
+.map{display:grid;grid-template-columns:1.4fr 1.4fr .6fr .6fr;gap:6px;margin-top:8px;align-items:center}
+input{font:inherit;font-size:13px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+label.f{display:block;font-size:13px;color:var(--muted);margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Ariadne Reader</h1><div class="sub">Move the Algo panel values into the PPP leagues sheet</div></div>
+  <button id="theme">Dark mode</button>
+</header>
+<div class="layout">
+<aside>
+  <section>
+    <h2>One-click reader</h2>
+    <p class="note">Drag this button to your bookmarks bar (Ctrl+Shift+B shows it).</p>
+    <a class="bm" id="bm" href="#">Read Ariadne</a>
+    <ol>
+      <li>In Ariadne, open Advanced Options.</li>
+      <li>Click the Read Ariadne bookmark.</li>
+      <li>Click the paste cell in your sheet and press Ctrl+V.</li>
+    </ol>
+    <p class="note">It only reads the page and sends nothing anywhere. If you change a setting below, drag the button again.</p>
+  </section>
+  <section>
+    <h2>Or paste here</h2>
+    <textarea id="input" spellcheck="false" aria-label="Paste the Algo box" placeholder="Press Ctrl+V anywhere on this page. The block is copied for you."></textarea>
+    <button id="clear">Clear</button>
+  </section>
+</aside>
+<section>
+  <div class="bar">
+    <button id="mode"></button>
+    <button id="dec"></button>
+  </div>
+  <div class="status" id="status" role="status"></div>
+  <div id="blocks"></div>
+  <details>
+    <summary>Cells and mapping</summary>
+    <div class="map" id="map"></div>
+    <label class="f">Home SR cell <input id="homeCell"></label>
+    <label class="f">Away SR cell <input id="awayCell"></label>
+    <label class="f">Header row (one-paste mode) <input id="hdrRow"></label>
+    <p style="margin-top:10px"><button id="reset">Reset settings</button></p>
+  </details>
+</section>
+</div>
+</main>
+<script>
+"use strict";
+// Shared by this page and the bookmarklet (serialised with toString), so it must stay self-contained.
+function makeLib(){
+  const norm=s=>(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const col=s=>[...s.toUpperCase()].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
+  const letters=n=>{let s="";while(n>0){s=String.fromCharCode(65+(n-1)%26)+s;n=Math.floor((n-1)/26);}return s;};
+  const cell=r=>{const m=/^([A-Za-z]+)([1-9]\d*)$/.exec((r||"").trim());return m?{col:col(m[1]),row:+m[2]}:null;};
+  // Only plain numbers reach the clipboard, so page text can never become a sheet formula.
+  const num=(v,d)=>{const t=String(v==null?"":v).trim();return /^-?\d+([.,]\d+)?$/.test(t)?t.replace(/[.,]/,d):"";};
+  function build(cfg,data){
+    const items=[],head=new Map();
+    const add=(ref,value,name)=>{const c=cell(ref);if(c)items.push({...c,ref:letters(c.col)+c.row,value:num(value,cfg.dec),name});};
+    [cfg.homeCell,cfg.awayCell].forEach((ref,i)=>{const s=data.sr[i]||{};add(ref,s.val,(i?"Away":"Home")+" score rate"+(s.team?", "+s.team:""));});
+    cfg.rows.forEach(r=>{const e=data.cats[r.key]||{};add(r.supCell,e.supremacy,r.label+" supremacy");add(r.expCell,e.expectancy,r.label+" expectancy");});
+    const all=items.map(i=>({...i}));
+    const h=cell(cfg.homeCell),a=cell(cfg.awayCell),hr=+cfg.hdrRow;
+    if(cfg.mode==="one"&&hr&&h&&a){
+      all.push({col:h.col,row:hr,value:"Supremacy",head:true},{col:a.col,row:hr,value:"Expectancy",head:true});
+      head.set(hr,true);
+    }
+    const blocks=[];
+    if(all.length){
+      const cols=all.map(i=>i.col),min=Math.min(...cols),max=Math.max(...cols);
+      let run=[];
+      const flush=()=>{
+        if(!run.length)return;
+        const matrix=run.map(r=>{const line=[];for(let c=min;c<=max;c++)line.push(all.find(i=>i.row===r&&i.col===c)||null);return line;});
+        blocks.push({anchor:letters(min)+run[0],rows:run,cols:Array.from({length:max-min+1},(_,i)=>letters(min+i)),matrix,
+          tsv:matrix.map(l=>l.map(x=>x?x.value:"").join("\t")).join("\n")});
+        run=[];
+      };
+      [...new Set(all.map(i=>i.row))].sort((x,y)=>x-y).forEach(r=>{if(run.length&&r!==run[run.length-1]+1)flush();run.push(r);});
+      flush();
+    }
+    return {items,blocks,missing:items.filter(i=>!i.value),head};
+  }
+  async function copy(text){
+    try{await navigator.clipboard.writeText(text);return true;}catch(_){}
+    const t=document.createElement("textarea");t.value=text;t.style.cssText="position:fixed;top:-999px";
+    document.body.appendChild(t);t.select();
+    let ok=false;try{ok=document.execCommand("copy");}catch(_){}
+    t.remove();return ok;
+  }
+  return {norm,build,copy};
+}
+
+// Runs on the Ariadne tab. Read-only: it never edits inputs and makes no network requests.
+function grab(lib,cfg){
+  const OLD=document.getElementById("a2s-panel");if(OLD)OLD.remove();
+  const visible=e=>e.getClientRects().length>0;
+  const clean=e=>(e.textContent||"").replace(/\s+/g," ").trim();
+  const labels=re=>[...document.body.querySelectorAll("*")].filter(e=>re.test(clean(e))&&visible(e)&&![...e.children].some(c=>re.test(clean(c))));
+  const TEXT="input:not([type=checkbox]):not([type=radio]):not([type=hidden])";
+  function field(label){
+    for(let n=label,i=0;n&&i<4;n=n.parentElement,i++){
+      const f=n.querySelectorAll(TEXT);
+      if(f.length===1)return {input:f[0],box:n.querySelector("input[type=checkbox],[role=checkbox]")};
+      if(f.length>1)break;
+    }
+    // Labels and inputs in separate rows: take the closest input right below the label.
+    const l=label.getBoundingClientRect();
+    const input=[...document.querySelectorAll(TEXT)].filter(visible).map(e=>({e,r:e.getBoundingClientRect()}))
+      .filter(o=>o.r.top>=l.bottom-4&&o.r.top-l.bottom<50&&o.r.left<l.right&&o.r.right>l.left)
+      .sort((a,b)=>a.r.top-b.r.top||Math.abs(a.r.left-l.left)-Math.abs(b.r.left-l.left)).map(o=>o.e)[0];
+    return {input,box:null};
+  }
+  function read(label){
+    const f=field(label),b=f.box;
+    const off=b&&(b.tagName==="INPUT"?!b.checked:b.getAttribute("aria-checked")==="false");
+    return !f.input||off||f.input.disabled?"":f.input.value;
+  }
+  const sr=labels(/score ?rate$/i).map(l=>({team:clean(l).replace(/\s*score ?rate$/i,""),val:read(l)}));
+  const cats={},sups=labels(/^supremacy$/i),exps=labels(/^expectancy$/i);
+  sups.forEach(s=>{
+    for(let n=s.parentElement;n&&n!==document.body;n=n.parentElement){
+      if(sups.filter(x=>n.contains(x)).length>1)break;
+      const e=exps.find(x=>n.contains(x));
+      const name=lib.norm(clean(n).replace(/supremacy|expectancy|time ?boost/gi," ").replace(/-?\d+([.,]\d+)?/g," "));
+      if(e&&name){cats[name]={supremacy:read(s),expectancy:read(e)};break;}
+    }
+  });
+  const res=lib.build(cfg,{sr,cats});
+
+  const el=(tag,css,text)=>{const n=document.createElement(tag);if(css)n.style.cssText=css;if(text!=null)n.textContent=text;return n;};
+  const panel=el("div","position:fixed;top:12px;right:12px;z-index:2147483647;width:320px;max-height:92vh;overflow:auto;background:#fff;color:#17233a;border:2px solid #1b5fd1;border-radius:8px;padding:14px;font:13px/1.45 Segoe UI,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.45)");
+  panel.id="a2s-panel";
+  const found=res.items.length-res.missing.length;
+  panel.append(el("div","font-weight:700;font-size:15px;margin-bottom:6px",found+" of "+res.items.length+" values read"));
+  const table=el("table","width:100%;border-collapse:collapse");
+  res.items.forEach(i=>{
+    const tr=el("tr");
+    [i.ref,i.name,i.value||"blank"].forEach((t,k)=>tr.append(el("td","border-bottom:1px solid #dde3ea;padding:3px 4px;"+(k===2?"font-weight:700;text-align:right;background:"+(i.value?"#f8d469":"#fde3d3"):""),t)));
+    table.append(tr);
+  });
+  panel.append(table);
+  if(res.missing.length&&found)panel.append(el("div","color:#8a3008;margin-top:8px;font-weight:600","Pasting will empty the sheet cells marked blank."));
+  const msg=el("div","margin:8px 0;font-weight:600");
+  panel.append(msg);
+  const button=(text,fn)=>{const b=el("button","margin:0 6px 6px 0;padding:8px 12px;border:1px solid #1b5fd1;border-radius:6px;background:#1b5fd1;color:#fff;font-weight:600;cursor:pointer",text);b.type="button";b.onclick=fn;panel.append(b);};
+  const send=async b=>{const ok=await lib.copy(b.tsv);msg.textContent=ok?"Copied. Click "+b.anchor+" in your sheet and press Ctrl+V.":"Not copied yet. Press the Copy button.";};
+  if(found)res.blocks.forEach(b=>button("Copy for "+b.anchor,()=>send(b)));
+  button("Close",()=>panel.remove());
+  document.body.append(panel);
+  if(!found)msg.textContent="Nothing found. Open the Algo panel with Advanced Options and run it again.";
+  else if(res.blocks.length===1)send(res.blocks[0]);
+  else msg.textContent="Copy and paste each block in turn.";
+}
+
+(function(){
+  const lib=makeLib();
+  const DEFAULTS={mode:"one",dec:".",homeCell:"B6",awayCell:"C6",hdrRow:"7",rows:[
+    {label:"Shots on target",key:"shotsontarget",supCell:"B8",expCell:"C8"},
+    {label:"Fouls committed",key:"foulscommitted",supCell:"B9",expCell:"C9"},
+    {label:"Total shots",key:"shots",supCell:"B10",expCell:"C10"},
+    {label:"Passes",key:"passes",supCell:"B11",expCell:"C11"}]};
+  const fresh=()=>JSON.parse(JSON.stringify(DEFAULTS));
+  let cfg=fresh();
+  try{const s=JSON.parse(localStorage.getItem("ariadneReader.cfg"));if(s&&Array.isArray(s.rows))cfg=Object.assign(cfg,s);}catch(_){}
+  const save=()=>{try{localStorage.setItem("ariadneReader.cfg",JSON.stringify(cfg));}catch(_){}};
+  const $=id=>document.getElementById(id);
+  const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
+  let result;
+
+  function parse(text){
+    const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+    const isNum=l=>/^-?\d+([.,]\d+)?$/.test(l||""),key=l=>/^(supremacy|expectancy|time ?boost)$/i.test(l||"");
+    const sr=[],cats={};let name="";
+    for(let i=0;i<lines.length;i++){
+      const m=/^(.*?)\s*score rate$/i.exec(lines[i]);
+      if(m){sr.push({team:m[1]||lines[i-1]||"",val:isNum(lines[i+1])?lines[i+1]:""});if(isNum(lines[i+1]))i++;continue;}
+      if(!/^supremacy$/i.test(lines[i])){if(!isNum(lines[i])&&!key(lines[i]))name=lines[i];continue;}
+      const e={supremacy:"",expectancy:""};
+      if(isNum(lines[i+1]))e.supremacy=lines[++i];
+      if(/^expectancy$/i.test(lines[i+1]||"")){i++;if(isNum(lines[i+1]))e.expectancy=lines[++i];}
+      if(/^time ?boost$/i.test(lines[i+1]||"")){i++;if(isNum(lines[i+1]))i++;}
+      if(name)cats[lib.norm(name)]=e;
+      name="";
+    }
+    return {sr,cats};
+  }
+
+  function say(text,kind){$("status").textContent=text;$("status").className="status "+(kind||"");}
+
+  function render(){
+    result=lib.build(cfg,parse($("input").value));
+    const has=$("input").value.trim()!=="";
+    $("mode").textContent=cfg.mode==="one"?"One paste":"Two pastes";
+    $("dec").textContent=cfg.dec==="."?"Decimals: 1.5":"Decimals: 1,5";
+    $("blocks").replaceChildren(...result.blocks.map(b=>{
+      const wrap=el("div","block"),bar=el("div","bar"),copy=el("button","primary","Copy for "+b.anchor),table=el("table");
+      copy.disabled=!has;copy.onclick=()=>send(b);bar.append(copy);
+      const top=el("tr");top.append(el("th","n"));b.cols.forEach(c=>top.append(el("th","",c)));top.append(el("th","","Field"));table.append(top);
+      b.matrix.forEach((line,r)=>{
+        const tr=el("tr");tr.append(el("th","n",b.rows[r]));
+        line.forEach(x=>tr.append(!x?el("td","name"):x.head?el("td","head",x.value):el("td",x.value||!has?"":"miss",x.value||(has?"blank":""))));
+        const first=line.find(x=>x&&!x.head);
+        tr.append(el("td","name",first?(/score rate/.test(first.name)?"Score rate":first.name.replace(/ (supremacy|expectancy)$/,"")):""));
+        table.append(tr);
+      });
+      const scroll=el("div","scroll");scroll.append(table);wrap.append(bar,scroll);return wrap;
+    }));
+    $("bm").href="javascript:"+encodeURIComponent("(()=>{const lib=("+makeLib+")();("+grab+")(lib,"+JSON.stringify(cfg)+")})()");
+    if(!has)say("Waiting for Ariadne values.");
+    else if(result.missing.length)say("Blank, and pasting will empty these cells: "+result.missing.map(i=>i.ref).join(", "),"bad");
+    else say("All values read.","ok");
+  }
+
+  async function send(b){
+    const ok=await lib.copy(b.tsv);
+    const miss=result.missing.length?" Blank cells: "+result.missing.map(i=>i.ref).join(", ")+".":"";
+    say(ok?"Copied. Click "+b.anchor+" in your sheet and press Ctrl+V."+miss:"Could not copy. Press the Copy button again.",ok&&!miss?"ok":"bad");
+  }
+
+  function renderMap(){
+    const nodes=["Name","Reads from Ariadne","Sup. cell","Exp. cell"].map(t=>el("span","note",t));
+    cfg.rows.forEach(r=>["label","key","supCell","expCell"].forEach(f=>{
+      const i=el("input");i.value=r[f];i.setAttribute("aria-label",r.label+" "+f);
+      i.oninput=()=>{r[f]=f==="key"?lib.norm(i.value):i.value;save();render();};
+      nodes.push(i);
+    }));
+    $("map").replaceChildren(...nodes);
+    ["homeCell","awayCell","hdrRow"].forEach(id=>$(id).value=cfg[id]);
+  }
+
+  function load(text){
+    $("input").value=text;render();
+    if(result.items.length>result.missing.length&&result.blocks.length===1)send(result.blocks[0]);
+  }
+  document.addEventListener("paste",e=>{
+    if(e.target.tagName==="INPUT")return;
+    e.preventDefault();load(e.clipboardData.getData("text"));
+  });
+  $("input").addEventListener("input",render);
+  $("clear").onclick=()=>{$("input").value="";render();};
+  ["homeCell","awayCell","hdrRow"].forEach(id=>$(id).oninput=()=>{cfg[id]=$(id).value;save();render();});
+  $("mode").onclick=()=>{cfg.mode=cfg.mode==="one"?"two":"one";save();render();};
+  $("dec").onclick=()=>{cfg.dec=cfg.dec==="."?",":".";save();render();};
+  $("reset").onclick=()=>{cfg=fresh();save();renderMap();render();};
+  $("bm").onclick=e=>{e.preventDefault();say("Drag the button to your bookmarks bar, then click it on the Ariadne tab.");};
+
+  const theme=on=>{document.body.classList.toggle("dark",on);$("theme").textContent=on?"Light mode":"Dark mode";};
+  let t=null;try{t=localStorage.getItem("ariadneReader.dark");}catch(_){}
+  theme(t==="1"||(t===null&&matchMedia("(prefers-color-scheme: dark)").matches));
+  $("theme").onclick=()=>{const on=!document.body.classList.contains("dark");theme(on);try{localStorage.setItem("ariadneReader.dark",on?"1":"0");}catch(_){}};
+
+  renderMap();render();
+})();
+</script>
+</body>
+</html>
